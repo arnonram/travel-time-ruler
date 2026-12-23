@@ -14,6 +14,8 @@ const SPEED_UNITS = {
 
 const PACE_KEYS = ["fast", "normal", "slow"];
 
+const escape = (text) => foundry.utils.escapeHTML(String(text ?? ""));
+
 /** Kilometres per scene distance unit, or null if the scene isn't in miles or kilometres. */
 function sceneUnitKm(scene) {
   return DISTANCE_UNITS[scene?.grid.units?.trim().toLowerCase()] ?? null;
@@ -133,20 +135,18 @@ Hooks.once("init", () => {
 /* -------------------------------------------- */
 
 // Extend whatever ruler classes are configured (core or system) once systems have set theirs.
-Hooks.once("setup", () => {
-  const TokenBase = CONFIG.Token.rulerClass;
-  CONFIG.Token.rulerClass = class TravelTimeTokenRuler extends TokenBase {
+/** Subclass a ruler class so its waypoint labels include the travel time. */
+function withTravelTime(Base) {
+  return class extends Base {
     _getWaypointLabelContext(waypoint, state) {
       return addTravelToContext(super._getWaypointLabelContext(waypoint, state), waypoint);
     }
   };
+}
 
-  const RulerBase = CONFIG.Canvas.rulerClass;
-  CONFIG.Canvas.rulerClass = class TravelTimeRuler extends RulerBase {
-    _getWaypointLabelContext(waypoint, state) {
-      return addTravelToContext(super._getWaypointLabelContext(waypoint, state), waypoint);
-    }
-  };
+Hooks.once("setup", () => {
+  CONFIG.Token.rulerClass = withTravelTime(CONFIG.Token.rulerClass);
+  CONFIG.Canvas.rulerClass = withTravelTime(CONFIG.Canvas.rulerClass);
 });
 
 /* -------------------------------------------- */
@@ -182,7 +182,7 @@ async function openPaceDialog() {
          <label>Travel time on this scene</label>
          <input type="checkbox" name="enabled" ${isTravelScene(scene) ? "checked" : ""}>
        </div>`
-    : `<p class="hint">This scene is measured in "${scene?.grid.units ?? "—"}". Travel time works on scenes in mi or km.</p>`;
+    : `<p class="hint">This scene is measured in "${escape(scene?.grid.units ?? "—")}". Travel time works on scenes in mi or km.</p>`;
 
   const content = `
     <div class="form-group">
@@ -241,17 +241,17 @@ Hooks.on("moveToken", (tokenDoc, movement) => {
   const scene = tokenDoc.parent;
   if (!isTravelScene(scene) || !(currentPace().speed > 0)) return;
 
-  // Each leg gets its own movement id, so link legs by position: a leg continues the trip
-  // when it starts where the previous leg (which still had pending waypoints) ended.
+  // Each leg gets its own movement id. A leg continues the trip when it is chained to the
+  // previous leg (which still had pending waypoints) and starts where that leg ended.
   const key = tokenDoc.uuid;
   const prev = legTotals.get(key);
-  const continues = prev && samePoint(prev.end, movement.origin);
+  const continues = prev && movement.chain?.includes(prev.id) && samePoint(prev.end, movement.origin);
   // Teleports (e.g. ring-wrap regions) cover no travel distance.
   const teleported = movement.passed?.waypoints?.some((w) => CONFIG.Token.movement.actions[w.action]?.teleport);
   const legDistance = teleported ? 0 : (movement.passed?.distance ?? 0);
   const distance = (continues ? prev.distance : 0) + legDistance;
   if (movement.pending?.waypoints?.length) {
-    legTotals.set(key, { end: movement.destination, distance });
+    legTotals.set(key, { id: movement.id, end: movement.destination, distance });
     return;
   }
   legTotals.delete(key);
@@ -267,11 +267,11 @@ Hooks.on("moveToken", (tokenDoc, movement) => {
 });
 
 function distanceText(t) {
-  return `${t.distance.toFixed(2)} ${t.units}`;
+  return `${t.distance.toFixed(2)} ${escape(t.units)}`;
 }
 
 function travelCardContent(name, t, done) {
-  const summary = `<p><strong>${name}</strong> traveled <strong>${distanceText(t)}</strong>, ~${t.text} at ${t.pace} pace.</p>`;
+  const summary = `<p><strong>${escape(name)}</strong> traveled <strong>${distanceText(t)}</strong>, ~${t.text} at ${t.pace} pace.</p>`;
   if (done) return `<div class="ttr-card">${summary}<p><em>${done}</em></p></div>`;
   return `<div class="ttr-card">${summary}
     <button type="button" data-ttr-action="advance"><i class="fa-solid fa-clock"></i> Advance time</button>
@@ -288,18 +288,24 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
   }
 });
 
+/** Ids of travel cards being resolved on this client, so a double-click can't advance twice. */
+const resolving = new Set();
+
 async function resolveTravelCard(message, t, announce) {
-  if (message.getFlag(MODULE_ID, "done")) return;
-  // Cards created before v0.3 stored the distance as `miles`.
-  t = { units: "mi", ...t, distance: t.distance ?? t.miles };
-  await message.update({
-    content: travelCardContent(t.name, t, `Clock advanced ${t.text}${announce ? ", players told" : ""}.`),
-    [`flags.${MODULE_ID}.done`]: true
-  });
-  await game.time.advance(t.seconds);
-  if (announce) {
-    ChatMessage.create({
-      content: `<p>The party travels <strong>${distanceText(t)}</strong>. About <strong>${t.text}</strong> pass.</p>`
+  if (resolving.has(message.id) || message.getFlag(MODULE_ID, "done")) return;
+  resolving.add(message.id);
+  try {
+    await message.update({
+      content: travelCardContent(t.name, t, `Clock advanced ${t.text}${announce ? ", players told" : ""}.`),
+      [`flags.${MODULE_ID}.done`]: true
     });
+    await game.time.advance(t.seconds);
+    if (announce) {
+      ChatMessage.create({
+        content: `<p>The party travels <strong>${distanceText(t)}</strong>. About <strong>${t.text}</strong> pass.</p>`
+      });
+    }
+  } finally {
+    resolving.delete(message.id);
   }
 }
