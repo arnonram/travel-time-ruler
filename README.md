@@ -7,7 +7,7 @@ Born out of a Planescape campaign in which the players constantly nagged the GM 
 
    ![Travelling](screenshots/traveling.png "Travelling")
 
-- GMs may then decided to advance the Calendar time after the token moved (currently only in D&D 5e)
+- GMs may then decided to advance the Calendar time after the token moved (only tested on D&D 5e)
 
    ![Advance time?](screenshots/gm-card.png "Advance time?")
 
@@ -48,3 +48,7 @@ In **Configure Settings → Travel Time Ruler** (GM):
 - **GM travel card**: turn the advance-time cards on or off.
 
 Speeds and scene distances can be in different units: a km scene with mph speeds works.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
