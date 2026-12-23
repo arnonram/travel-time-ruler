@@ -1,0 +1,40 @@
+# Push a tag like v1.2.3 to publish a release.
+# module.json keeps the 0.0.0-dev placeholder; the version and download URL are set from the tag.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set version from tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "version=$version" >> "$GITHUB_ENV"
+          repo="https://github.com/${GITHUB_REPOSITORY}"
+          jq --arg v "$version" --arg repo "$repo" \
+            '.version = $v | .download = "\($repo)/releases/download/v\($v)/module.zip"' \
+            module.json > module.tmp.json && mv module.tmp.json module.json
+
+      - name: Zip module
+        run: zip -r module.zip module.json scripts macros LICENSE README.md
+
+      - name: Create Release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: v${{ env.version }}
+          name: v${{ env.version }}
+          allowUpdates: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+          generateReleaseNotes: true
+          artifacts: ./module.zip, ./module.json
