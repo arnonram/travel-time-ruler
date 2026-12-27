@@ -15,6 +15,8 @@ Born out of a Planescape campaign in which the players constantly nagged the GM 
 
    ![The widget](screenshots/travel-pace-widget.png "The Travel Time widget")
 
+> **Recommendation**: Use a group token for the party
+
 ## Set-up the scene
 The travel time shows on scenes measured in **miles** (`mi`) or **kilometres** (`km`), taken from the scene's own grid units. Scenes in other units (e.g. your `ft` battle maps) are left alone.
 
