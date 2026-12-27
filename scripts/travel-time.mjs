@@ -1,14 +1,16 @@
 const MODULE_ID = "travel-time-ruler";
 
-/** Distance units the module understands, keyed by lowercase scene unit, as kilometres per unit. */
+/** Distance units the module uses */
+const mileLenth = 1.609344
+
 const DISTANCE_UNITS = {
-  mi: 1.609344, mile: 1.609344, miles: 1.609344,
+  mi: mileLenth, mile: mileLenth, miles: mileLenth,
   km: 1, kilometer: 1, kilometers: 1, kilometre: 1, kilometres: 1
 };
 
-/** Speed units for the pace settings, as kilometres per hour per unit. */
+/** Speed units for the pace settings, as kilometres per hour per unit */
 const SPEED_UNITS = {
-  mph: { km: 1.609344, label: "mph" },
+  mph: { km: mileLenth, label: "mph" },
   kmh: { km: 1, label: "km/h" }
 };
 
@@ -16,12 +18,12 @@ const PACE_KEYS = ["fast", "normal", "slow"];
 
 const escape = (text) => foundry.utils.escapeHTML(String(text ?? ""));
 
-/** Kilometres per scene distance unit, or null if the scene isn't in miles or kilometres. */
+/** Kilometres per scene distance unit, or null if the scene isn't in miles or kilometres */
 function sceneUnitKm(scene) {
   return DISTANCE_UNITS[scene?.grid.units?.trim().toLowerCase()] ?? null;
 }
 
-/** Whether travel time applies to this scene: measured in mi/km and not switched off by the GM. */
+/** Is travel time enabled? */
 function isTravelScene(scene = canvas.scene) {
   if (!sceneUnitKm(scene)) return false;
   return scene.getFlag(MODULE_ID, "enabled") !== false;
@@ -36,7 +38,7 @@ function formatDuration(hours) {
   return m ? `${h}h ${m}m` : `${h}h`;
 }
 
-/** The current pace: key, speed and speed unit from the settings. */
+/** The current pace */
 function currentPace() {
   const key = game.settings.get(MODULE_ID, "pace");
   const unit = SPEED_UNITS[game.settings.get(MODULE_ID, "speedUnit")] ?? SPEED_UNITS.mph;
@@ -44,7 +46,7 @@ function currentPace() {
   return { key, speed, unit };
 }
 
-/** Travel time for a distance measured in the scene's units, at the current pace and multiplier. */
+/** Travel time for a distance measured */
 function computeTravel(distance, scene = canvas.scene) {
   const pace = currentPace();
   const multiplier = game.settings.get(MODULE_ID, "multiplier") || 1;
@@ -88,7 +90,7 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "speedUnit", {
     ...world,
     name: "Speed unit",
-    hint: "Unit of the pace speeds below. Changing it does not convert the numbers: update them too.",
+    hint: "km or miles. Changing it does not convert the numbers: update them too.",
     type: String,
     choices: { mph: "Miles per hour", kmh: "Kilometres per hour" },
     default: "mph"
@@ -107,8 +109,8 @@ Hooks.once("init", () => {
   }
   game.settings.register(MODULE_ID, "pace", {
     ...world,
-    name: "Travel pace",
-    hint: "The pace used for travel times. Also set from the Travel Pace button in the token controls.",
+    name: "Default travel pace",
+    hint: "The default pace used for travel times. Also set from the Travel Pace button in the token controls.",
     type: String,
     choices: { fast: "Fast", normal: "Normal", slow: "Slow" },
     default: "normal"
@@ -134,8 +136,6 @@ Hooks.once("init", () => {
 /*  Rulers                                      */
 /* -------------------------------------------- */
 
-// Extend whatever ruler classes are configured (core or system) once systems have set theirs.
-/** Subclass a ruler class so its waypoint labels include the travel time. */
 function withTravelTime(Base) {
   return class extends Base {
     _getWaypointLabelContext(waypoint, state) {
@@ -150,7 +150,7 @@ Hooks.once("setup", () => {
 });
 
 /* -------------------------------------------- */
-/*  Pace button                                 */
+/*  Pace button for GM                          */
 /* -------------------------------------------- */
 
 Hooks.on("getSceneControlButtons", (controls) => {
@@ -231,18 +231,15 @@ function samePoint(a, b) {
   return Math.round(a.x) === Math.round(b.x) && Math.round(a.y) === Math.round(b.y);
 }
 
-/** Distance accumulated per token across the legs of one multi-waypoint movement. */
+/** Accumulated distance */
 const legTotals = new Map();
 
 Hooks.on("moveToken", (tokenDoc, movement) => {
-  // One client creates the card: the active GM.
   if (!game.users.activeGM?.isSelf) return;
   if (!game.settings.get(MODULE_ID, "travelCard")) return;
   const scene = tokenDoc.parent;
   if (!isTravelScene(scene) || !(currentPace().speed > 0)) return;
 
-  // Each leg gets its own movement id. A leg continues the trip when it is chained to the
-  // previous leg (which still had pending waypoints) and starts where that leg ended.
   const key = tokenDoc.uuid;
   const prev = legTotals.get(key);
   const continues = prev && movement.chain?.includes(prev.id) && samePoint(prev.end, movement.origin);
@@ -288,7 +285,6 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
   }
 });
 
-/** Ids of travel cards being resolved on this client, so a double-click can't advance twice. */
 const resolving = new Set();
 
 async function resolveTravelCard(message, t, announce) {
